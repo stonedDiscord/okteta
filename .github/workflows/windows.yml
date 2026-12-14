@@ -1,0 +1,76 @@
+name: Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install KDE Craft
+        run: |
+          Set-ExecutionPolicy -Scope CurrentUser RemoteSigned -Force
+          python -m pip install --upgrade certifi
+          iex ((New-Object Net.WebClient).DownloadString('https://invent.kde.org/packaging/craft/-/raw/master/setup/install_craft.ps1'))
+
+      - name: Load Craft environment
+        id: craft
+        shell: cmd
+        run: |
+          call C:\CraftRoot\craft\bin\craftenv.bat
+          echo CRAFT_ROOT=C:\CraftRoot>> "%GITHUB_ENV%"
+          echo PATH=%PATH%>> "%GITHUB_ENV%"
+          echo CMAKE_PREFIX_PATH=%CMAKE_PREFIX_PATH%>> "%GITHUB_ENV%"
+
+      - name: Install build dependencies
+        shell: cmd
+        run: |
+          call C:\CraftRoot\craft\bin\craftenv.bat
+          craft --install-deps okteta
+
+      - name: Configure
+        shell: cmd
+        run: |
+          call C:\CraftRoot\craft\bin\craftenv.bat
+          cmake -S . -B cmake-build -G Ninja ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_INSTALL_PREFIX=%CD%\cmake-build\install ^
+            -DBUILD_TESTING=OFF ^
+            -DBUILD_DEVEL=OFF ^
+            -DBUILD_DESIGNERPLUGIN=OFF ^
+            -DBUILD_KPARTSPLUGIN=OFF ^
+            -DBUILD_DOC=OFF
+
+      - name: Build and install
+        shell: cmd
+        run: |
+          call C:\CraftRoot\craft\bin\craftenv.bat
+          cmake --build cmake-build --parallel
+          cmake --install cmake-build
+
+      - name: Smoke check executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'cmake-build\install\bin\okteta.exe'
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          $header = [System.IO.File]::ReadAllBytes($exe)[0..1]
+          if ($header[0] -ne 0x4d -or $header[1] -ne 0x5a) {
+            throw "okteta.exe is not a Windows executable"
+          }
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: okteta-windows-x64
+          path: cmake-build/install/bin
+          if-no-files-found: error
