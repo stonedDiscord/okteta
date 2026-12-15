@@ -21,7 +21,10 @@ jobs:
         run: |
           Set-ExecutionPolicy -Scope CurrentUser RemoteSigned -Force
           python -m pip install --upgrade certifi
-          iex ((New-Object Net.WebClient).DownloadString('https://invent.kde.org/packaging/craft/-/raw/master/setup/install_craft.ps1'))
+          $installer = Join-Path $env:RUNNER_TEMP 'install_craft.ps1'
+          Invoke-WebRequest 'https://invent.kde.org/packaging/craft/-/raw/master/setup/install_craft.ps1' -OutFile $installer
+          & $installer -root C:\CraftRoot -use-defaults
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Load Craft environment
         id: craft
